@@ -105,5 +105,5 @@ class FirestoreEnterpriseRepository:
                 f"Refusing Firestore initialization for unauthorized project {settings.gcp_project_id!r}."
             )
         raise NotImplementedError(
-            "Cloud Firestore runtime wiring is deferred to M2+ after cloud auth & quota validation."
+            "Cloud Firestore runtime wiring is deferred to M3 after cloud auth & quota validation."
         )

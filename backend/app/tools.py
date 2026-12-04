@@ -1,9 +1,8 @@
-"""Enterprise tool interfaces and safety-gated registry (Milestone M1).
+"""Enterprise tool interfaces and safety-gated registry (Milestone M2).
 
 Only read-only lookup tools are exposed in ``GEMINI_ACTIVE_TOOL_DECLARATIONS``.
-All write-capable tools (work-order creation, inventory deduction, and SOP
-publication) are disabled in M1 and return structured ``DISABLED`` responses
-without mutating any repository.
+All write-capable tools remain disabled and return structured ``DISABLED``
+responses with ``retryable: False`` without mutating any repository.
 """
 
 from __future__ import annotations
@@ -79,6 +78,7 @@ class EnterpriseToolRegistry:
         if not isinstance(query, str):
             return {
                 "status": "INVALID_INPUT",
+                "retryable": False,
                 "matches": [],
                 "message": "Query must be a non-empty string.",
             }
@@ -86,6 +86,7 @@ class EnterpriseToolRegistry:
         if len(cleaned) < 2 or len(cleaned) > MAX_KNOWLEDGE_QUERY_LEN:
             return {
                 "status": "INVALID_INPUT",
+                "retryable": False,
                 "matches": [],
                 "message": f"Query length must be between 2 and {MAX_KNOWLEDGE_QUERY_LEN} characters.",
             }
@@ -96,6 +97,7 @@ class EnterpriseToolRegistry:
         if not matches:
             return {
                 "status": "NOT_FOUND",
+                "retryable": False,
                 "matches": [],
                 "message": "No matching enterprise knowledge documents found.",
             }
@@ -114,7 +116,9 @@ class EnterpriseToolRegistry:
         ]
         return {
             "status": "OK",
+            "retryable": False,
             "count": len(structured),
+            "message": f"Found {len(structured)} synthetic knowledge match(es).",
             "matches": structured,
         }
 
@@ -122,6 +126,7 @@ class EnterpriseToolRegistry:
         if not isinstance(sku_or_part, str):
             return {
                 "status": "INVALID_INPUT",
+                "retryable": False,
                 "inventory": [],
                 "message": "sku_or_part must be a non-empty string.",
             }
@@ -129,6 +134,7 @@ class EnterpriseToolRegistry:
         if len(cleaned) < 2 or len(cleaned) > MAX_INVENTORY_QUERY_LEN:
             return {
                 "status": "INVALID_INPUT",
+                "retryable": False,
                 "inventory": [],
                 "message": f"sku_or_part length must be between 2 and {MAX_INVENTORY_QUERY_LEN} characters.",
             }
@@ -139,6 +145,7 @@ class EnterpriseToolRegistry:
         if not matches:
             return {
                 "status": "NOT_FOUND",
+                "retryable": False,
                 "inventory": [],
                 "message": "No matching spare inventory items found.",
             }
@@ -155,7 +162,9 @@ class EnterpriseToolRegistry:
         ]
         return {
             "status": "OK",
+            "retryable": False,
             "count": len(structured),
+            "message": f"Found {len(structured)} synthetic inventory item(s).",
             "inventory": structured,
         }
 
@@ -181,11 +190,12 @@ class EnterpriseToolRegistry:
             )
             return {
                 "status": "DISABLED",
+                "retryable": False,
                 "code": "WRITE_OPERATIONS_DISABLED_M1",
                 "tool": name,
                 "message": (
-                    f"Tool '{name}' is disabled in Milestone M1 until the M4 "
-                    "confirmation state machine and atomic transactions are implemented."
+                    f"Tool '{name}' is disabled until the M4 confirmation state machine "
+                    "and atomic transactions are implemented."
                 ),
             }
 
@@ -203,6 +213,7 @@ class EnterpriseToolRegistry:
             )
             return {
                 "status": "REJECTED",
+                "retryable": False,
                 "code": "UNKNOWN_TOOL",
                 "tool": name,
                 "message": f"Tool '{name}' is not registered.",

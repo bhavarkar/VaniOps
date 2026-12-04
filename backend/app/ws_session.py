@@ -1,4 +1,4 @@
-"""WebSocket session manager, protocol validation, and cost/duration guards (M1.6)."""
+"""WebSocket session manager, protocol validation, and cost/duration guards (M2)."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ class SessionManager:
 
     async def acquire(self, operator_id: str) -> SessionSlot:
         async with self._lock:
-            if len(self._active) >= self._settings.max_concurrent_sessions:
+            if len(self._active) >= self._settings.effective_max_concurrent_sessions:
                 raise RuntimeError("MAX_CONCURRENT_SESSIONS_REACHED")
             if self.operator_active_count(operator_id) >= self._settings.max_sessions_per_operator:
                 raise RuntimeError("MAX_OPERATOR_SESSIONS_REACHED")
@@ -132,17 +132,24 @@ async def run_voice_session(
     messages_received = 0
     audio_bytes_received = 0
     end_reason = "client_disconnect"
+    max_duration = settings.effective_max_session_duration_seconds
 
     audit_logger.emit(
         "ws_session_started",
         actor_id=principal.subject,
         actor_role=principal.role,
         session_id=slot.session_id,
-        details={"max_duration_seconds": settings.max_session_duration_seconds},
+        details={
+            "max_duration_seconds": max_duration,
+            "voice_provider_mode": settings.voice_provider_mode,
+        },
     )
 
     try:
-        provider_session = await provider.open_session(session_id=slot.session_id)
+        provider_session = await provider.open_session(
+            session_id=slot.session_id,
+            principal=principal,
+        )
 
         async def from_client() -> None:
             nonlocal messages_received, audio_bytes_received
@@ -195,10 +202,7 @@ async def run_voice_session(
                 if exc is not None:
                     raise exc
 
-        await asyncio.wait_for(
-            _run_pump(),
-            timeout=float(settings.max_session_duration_seconds),
-        )
+        await asyncio.wait_for(_run_pump(), timeout=float(max_duration))
 
     except asyncio.TimeoutError:
         end_reason = "session_timeout"
@@ -241,6 +245,7 @@ async def run_voice_session(
                 "duration_seconds": duration_s,
                 "messages_received": messages_received,
                 "audio_bytes_received": audio_bytes_received,
+                "voice_provider_mode": settings.voice_provider_mode,
             },
         )
         audit_logger.emit(

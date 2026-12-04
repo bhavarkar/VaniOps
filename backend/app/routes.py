@@ -1,10 +1,12 @@
-"""HTTP and WebSocket route handlers for VaniOps (Milestone M1)."""
+"""HTTP and WebSocket route handlers for VaniOps (Milestone M2)."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, WebSocket, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.audit import AuditLogger
@@ -13,6 +15,8 @@ from app.auth import (
     AuthorizationError,
     AuthPrincipal,
     AuthService,
+    ConnectionTicketStore,
+    extract_ticket_from_subprotocols,
     is_origin_allowed,
     require_role,
 )
@@ -20,6 +24,8 @@ from app.config import Settings
 from app.repository import EnterpriseRepository
 from app.voice_provider import VoiceProvider
 from app.ws_session import SessionManager, run_voice_session
+
+_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
 class DevTokenRequest(BaseModel):
@@ -31,6 +37,7 @@ def build_router(
     *,
     settings: Settings,
     auth_service: AuthService,
+    ticket_store: ConnectionTicketStore,
     repository: EnterpriseRepository,
     voice_provider: VoiceProvider,
     session_manager: SessionManager,
@@ -51,11 +58,17 @@ def build_router(
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
+    @router.get("/")
+    async def playground_index() -> FileResponse:
+        return FileResponse(_STATIC_DIR / "index.html")
+
     @router.get("/health")
     async def health() -> dict[str, object]:
         return {
             "status": "ok",
             "offline_mode": settings.offline_mode,
+            "voice_provider_mode": settings.voice_provider_mode,
+            "allow_live_model_calls": settings.allow_live_model_calls,
             "project": settings.gcp_project_id,
             "model": settings.gemini_live_model,
             "write_tools_enabled": False,
@@ -89,6 +102,43 @@ def build_router(
             "inventory": inventory,
         }
 
+    @router.post("/ws/ticket")
+    async def issue_ws_ticket(
+        request: Request,
+        principal: AuthPrincipal = Depends(get_current_principal),
+    ) -> dict[str, object]:
+        try:
+            require_role(principal, ("operator", "supervisor"))
+        except AuthorizationError:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permissions.",
+            )
+        origin = request.headers.get("origin")
+        if not is_origin_allowed(origin, settings.allowed_origins):
+            audit_logger.emit(
+                "ws_ticket_rejected",
+                actor_id=principal.subject,
+                actor_role=principal.role,
+                details={"reason": "disallowed_origin"},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Origin not allowed.",
+            )
+        ticket = ticket_store.issue(principal, origin)  # type: ignore[arg-type]
+        audit_logger.emit(
+            "ws_ticket_issued",
+            actor_id=principal.subject,
+            actor_role=principal.role,
+            details={"expires_in": settings.ws_ticket_ttl_seconds},
+        )
+        return {
+            "ticket": ticket,
+            "expires_in": settings.ws_ticket_ttl_seconds,
+            "subprotocol": "vaniops.v1",
+        }
+
     if auth_service.dev_auth_enabled:
 
         @router.post("/auth/dev-token")
@@ -109,8 +159,8 @@ def build_router(
 
     @router.websocket("/ws/live")
     async def live_voice_proxy(websocket: WebSocket) -> None:
-        # Never allow credentials in URL query parameters.
-        if any(k in websocket.query_params for k in ("token", "auth", "authorization")):
+        # Never allow credentials or tickets in URL query parameters.
+        if any(k in websocket.query_params for k in ("token", "auth", "authorization", "ticket")):
             audit_logger.emit(
                 "ws_rejected",
                 details={"reason": "credentials_in_url_forbidden"},
@@ -127,10 +177,17 @@ def build_router(
             await websocket.close(code=1008, reason="Origin not allowed")
             return
 
+        negotiated_subprotocol, subprotocol_ticket = extract_ticket_from_subprotocols(
+            websocket.headers.get("sec-websocket-protocol")
+        )
+
         try:
-            principal = auth_service.verify_bearer_header(
-                websocket.headers.get("authorization")
-            )
+            if subprotocol_ticket is not None:
+                principal = ticket_store.consume(subprotocol_ticket, origin)
+            else:
+                principal = auth_service.verify_bearer_header(
+                    websocket.headers.get("authorization")
+                )
             require_role(principal, ("operator", "supervisor"))
         except (AuthenticationError, AuthorizationError):
             audit_logger.emit(
@@ -152,7 +209,7 @@ def build_router(
             await websocket.close(code=1013, reason="Session capacity reached")
             return
 
-        await websocket.accept()
+        await websocket.accept(subprotocol=negotiated_subprotocol)
         await run_voice_session(
             websocket=websocket,
             principal=principal,

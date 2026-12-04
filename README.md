@@ -24,7 +24,14 @@ Push-Location backend
 Pop-Location
 ```
 
-### 3. Start the local backend server
+### 3. Start the local offline voice playground (recommended)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\backend\scripts\start_offline_playground.ps1 -Port 18081
+# Open http://127.0.0.1:18081/ in a local browser
+```
+
+Or start Uvicorn directly:
 
 ```powershell
 Push-Location backend

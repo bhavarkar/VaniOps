@@ -68,6 +68,7 @@ def test_credential_quota_project_validation() -> None:
 def test_cloud_mode_fails_closed_without_cloud_auth() -> None:
     with pytest.raises(ConfigurationError, match="fail-closed"):
         Settings(
+            deployment_mode="cloud",
             offline_mode=False,
             allow_dev_auth=False,
             cloud_auth_configured=False,
@@ -77,6 +78,7 @@ def test_cloud_mode_fails_closed_without_cloud_auth() -> None:
 def test_dev_auth_forbidden_in_cloud_mode() -> None:
     with pytest.raises(ConfigurationError, match="Development-only authentication"):
         Settings(
+            deployment_mode="cloud",
             offline_mode=False,
             allow_dev_auth=True,
             cloud_auth_configured=True,
@@ -102,6 +104,12 @@ def test_cloud_adapters_refuse_in_offline_mode(offline_settings: Settings) -> No
 
 
 def test_disabled_vertex_provider_refuses_in_offline_mode(offline_settings: Settings) -> None:
-    provider = DisabledVertexLiveProvider(offline_settings)
+    from app.audit import AuditLogger
+    from app.repository import InMemoryEnterpriseRepository
+    from app.tools import EnterpriseToolRegistry
+
+    audit = AuditLogger()
+    registry = EnterpriseToolRegistry(InMemoryEnterpriseRepository(), offline_settings, audit)
+    provider = DisabledVertexLiveProvider(offline_settings, registry, audit)
     with pytest.raises(ConfigurationError, match="disabled"):
         asyncio.run(provider.open_session(session_id="sess-test"))

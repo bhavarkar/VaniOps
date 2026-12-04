@@ -25,7 +25,7 @@ def test_synthetic_fixtures_are_clearly_identified() -> None:
     for collection_name, rows in fixtures.items():
         for row in rows:
             assert row.get("synthetic") is True, f"{collection_name} row missing synthetic=True"
-            assert row.get("fixture_source") == "m1_local_synthetic"
+            assert row.get("fixture_source") in {"m1_local_synthetic", "m2_local_synthetic"}
 
 
 def test_unsafe_write_tools_excluded_from_gemini_declarations() -> None:

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VaniOps — M2 Voice Playground</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #182028;
+      --border: #2b3846;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+    }
+    .container { max-width: 1020px; margin: 0 auto; display: grid; gap: 14px; }
+    .header, .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px 16px;
+    }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--border); background: #10161c;
+    }
+    .badge.mock { color: var(--warn); border-color: var(--warn); }
+    .badge.live { color: var(--ok); border-color: var(--ok); }
+    .badge.interrupted { color: var(--err); border-color: var(--err); }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button {
+      background: #23303d; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px 14px; cursor: pointer; font-weight: 600;
+    }
+    button.primary { background: #0284c7; border-color: #0ea5e9; }
+    button.danger { background: #991b1b; border-color: #ef4444; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    input[type="text"] {
+      flex: 1; min-width: 220px; padding: 8px 10px; border-radius: 6px;
+      border: 1px solid var(--border); background: #0d1217; color: var(--text);
+    }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+    .diag-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      gap: 8px; font-size: 12px;
+    }
+    .diag-item {
+      background: #0d1217; border: 1px solid var(--border); border-radius: 6px;
+      padding: 7px 10px;
+    }
+    .diag-label { color: var(--muted); display: block; margin-bottom: 2px; }
+    .diag-value { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 600; }
+    .log {
+      height: 220px; overflow-y: auto; background: #0b1015;
+      border: 1px solid var(--border); border-radius: 6px; padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px;
+      white-space: pre-wrap;
+    }
+    .error-box {
+      display: none; background: #3b1215; border: 1px solid var(--err);
+      color: #fecaca; padding: 10px 12px; border-radius: 8px; font-size: 13px;
+    }
+    .meta { font-size: 12px; color: var(--muted); display: flex; gap: 16px; flex-wrap: wrap; }
+    .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h2 style="margin:0 0 4px 0;">VaniOps M2 Voice Playground</h2>
+        <div class="meta">
+          <span>Status: <strong id="connStatus">Disconnected</strong></span>
+          <span>Duration: <strong id="durationVal">0s</strong></span>
+          <span>TTFA Latency: <strong id="latencyVal">--</strong></span>
+        </div>
+      </div>
+      <div class="badges">
+        <span id="providerBadge" class="badge mock">OFFLINE MOCK (SIMULATED)</span>
+        <span id="interruptBadge" class="badge" style="display:none;">INTERRUPTED</span>
+      </div>
+    </div>
+
+    <div id="errorBox" class="error-box"></div>
+
+    <div class="card">
+      <div class="controls">
+        <button id="btnConnect" class="primary">Connect</button>
+        <button id="btnDisconnect" class="danger" disabled>Disconnect</button>
+        <button id="btnMicStart" disabled>Start Mic</button>
+        <button id="btnMicStop" disabled>Stop Mic</button>
+        <button id="btnCancel" disabled>Interrupt / Cancel</button>
+        <button id="btnTestSpeaker">Test Speaker (Local Tone)</button>
+      </div>
+      <div class="controls" style="margin-top:10px;">
+        <input id="textInput" type="text" placeholder="Optional text prompt (e.g. CNC-04 fault E-402)" />
+        <button id="btnSendText" disabled>Send Text</button>
+      </div>
+      <div class="note">
+        <strong>Audio Modes:</strong>
+        <em>Local Speaker Test</em> plays a local 440 Hz Web Audio tone (no API calls).
+        <em>Offline Mock</em> emits silent 64-byte PCM frames for protocol verification.
+        <em>Live Gemini</em> (disabled in offline mode) streams 24 kHz spoken audio.
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px 0;">Audio &amp; Session Diagnostics</h3>
+      <div class="diag-grid">
+        <div class="diag-item"><span class="diag-label">WebSocket State</span><span id="diagWsState" class="diag-value">Disconnected</span></div>
+        <div class="diag-item"><span class="diag-label">Connections</span><span id="diagConnectCount" class="diag-value">0</span></div>
+        <div class="diag-item"><span class="diag-label">Provider Mode</span><span id="diagProviderMode" class="diag-value">offline_mock</span></div>
+        <div class="diag-item"><span class="diag-label">Mic Permission</span><span id="diagMicPerm" class="diag-value">prompt</span></div>
+        <div class="diag-item"><span class="diag-label">Mic State</span><span id="diagMicActive" class="diag-value">Inactive</span></div>
+        <div class="diag-item"><span class="diag-label">Mic Input Level</span><span id="diagMicLevel" class="diag-value">0.0%</span></div>
+        <div class="diag-item"><span class="diag-label">Mic Input Rate</span><span id="diagInputRate" class="diag-value">--</span></div>
+        <div class="diag-item"><span class="diag-label">Resampled Rate</span><span id="diagResampledRate" class="diag-value">16000 Hz</span></div>
+        <div class="diag-item"><span class="diag-label">PCM Frames Sent</span><span id="diagPcmFramesOut" class="diag-value">0</span></div>
+        <div class="diag-item"><span class="diag-label">PCM Bytes Sent</span><span id="diagPcmBytesOut" class="diag-value">0</span></div>
+        <div class="diag-item"><span class="diag-label">Audio Frames Recv</span><span id="diagAudioFramesIn" class="diag-value">0</span></div>
+        <div class="diag-item"><span class="diag-label">Audio Bytes Recv</span><span id="diagAudioBytesIn" class="diag-value">0</span></div>
+        <div class="diag-item"><span class="diag-label">Playback Context</span><span id="diagPlaybackState" class="diag-value">uninitialized</span></div>
+        <div class="diag-item"><span class="diag-label">Playback Queue</span><span id="diagPlaybackDepth" class="diag-value">0</span></div>
+        <div class="diag-item" style="grid-column: span 2;"><span class="diag-label">Latest Sanitized Error</span><span id="diagLastError" class="diag-value">None</span></div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3 style="margin-top:0;">Live Transcript</h3>
+        <div id="transcriptLog" class="log"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;">Read-Only Tool Events</h3>
+        <div id="toolLog" class="log"></div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
