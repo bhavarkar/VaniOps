@@ -329,3 +329,18 @@ def test_playground_18081_disconnect_and_reconnect_with_fresh_ticket() -> None:
         assert app.state.session_manager.active_count == 1
     assert app.state.session_manager.active_count == 0
 
+
+
+def test_m5_operator_console_split_screen_and_noise_sim_present() -> None:
+    app = create_app(settings=Settings())
+    client = TestClient(app)
+
+    idx = client.get("/")
+    assert idx.status_code == 200
+    for elem_id in ("citationCard", "cmmsBoard", "btnNoiseSim", "btnRefreshState", "noiseBadge"):
+        assert elem_id in idx.text
+
+    js = client.get("/static/app.js")
+    assert js.status_code == 200
+    for fn_name in ("toggleShopNoiseSimulator", "refreshEnterpriseState", "updateCitationFromToolEvent"):
+        assert fn_name in js.text

@@ -29,8 +29,16 @@ const btnMicStart = document.getElementById("btnMicStart");
 const btnMicStop = document.getElementById("btnMicStop");
 const btnCancel = document.getElementById("btnCancel");
 const btnTestSpeaker = document.getElementById("btnTestSpeaker");
+const btnNoiseSim = document.getElementById("btnNoiseSim");
+const btnRefreshState = document.getElementById("btnRefreshState");
 const btnSendText = document.getElementById("btnSendText");
 const textInput = document.getElementById("textInput");
+const noiseBadge = document.getElementById("noiseBadge");
+const waveformBar = document.getElementById("waveformBar");
+const waveformText = document.getElementById("waveformText");
+const citationBody = document.getElementById("citationBody");
+const cmmsBoard = document.getElementById("cmmsBoard");
+const cmmsCount = document.getElementById("cmmsCount");
 
 let ws = null;
 let durationTimer = null;
@@ -50,6 +58,12 @@ let pcmFramesSent = 0;
 let pcmBytesSent = 0;
 let audioFramesRecv = 0;
 let audioBytesRecv = 0;
+let currentAccessToken = null;
+let lastTurnSentMs = 0;
+let noiseSimActive = false;
+let noiseCtx = null;
+let noiseSource = null;
+let noiseHumOsc = null;
 
 function sanitizeErrorText(msg) {
   return String(msg || "Unknown error")
@@ -190,6 +204,119 @@ function playLocalTestTone() {
   }
 }
 
+function toggleShopNoiseSimulator() {
+  if (noiseSimActive) {
+    if (noiseSource) {
+      try { noiseSource.stop(); } catch (_) {}
+      noiseSource.disconnect();
+      noiseSource = null;
+    }
+    if (noiseHumOsc) {
+      try { noiseHumOsc.stop(); } catch (_) {}
+      noiseHumOsc.disconnect();
+      noiseHumOsc = null;
+    }
+    if (noiseCtx) {
+      noiseCtx.close().catch(() => {});
+      noiseCtx = null;
+    }
+    noiseSimActive = false;
+    btnNoiseSim.textContent = "Simulate Shop Noise (80dB)";
+    btnNoiseSim.classList.remove("active-noise");
+    noiseBadge.textContent = "NOISE SIM: OFF";
+    noiseBadge.className = "badge";
+    return;
+  }
+
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    noiseCtx = new AudioCtx();
+    const bufferSize = noiseCtx.sampleRate * 2;
+    const buffer = noiseCtx.createBuffer(1, bufferSize, noiseCtx.sampleRate);
+    const output = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      output[i] = (Math.random() * 2 - 1) * 0.45;
+    }
+    noiseSource = noiseCtx.createBufferSource();
+    noiseSource.buffer = buffer;
+    noiseSource.loop = true;
+
+    const noiseGain = noiseCtx.createGain();
+    noiseGain.gain.value = 0.06;
+    noiseSource.connect(noiseGain);
+    noiseGain.connect(noiseCtx.destination);
+    noiseSource.start();
+
+    noiseHumOsc = noiseCtx.createOscillator();
+    noiseHumOsc.type = "sawtooth";
+    noiseHumOsc.frequency.value = 110;
+    const humGain = noiseCtx.createGain();
+    humGain.gain.value = 0.03;
+    noiseHumOsc.connect(humGain);
+    humGain.connect(noiseCtx.destination);
+    noiseHumOsc.start();
+
+    noiseSimActive = true;
+    btnNoiseSim.textContent = "Stop Shop Noise (80dB)";
+    btnNoiseSim.classList.add("active-noise");
+    noiseBadge.textContent = "NOISE SIM: 80dB ON";
+    noiseBadge.className = "badge noise-on";
+  } catch (err) {
+    showError(`Shop noise simulator failed: ${err.message}`);
+  }
+}
+
+async function refreshEnterpriseState() {
+  if (!currentAccessToken) return;
+  try {
+    const res = await fetch("/state", {
+      headers: { Authorization: `Bearer ${currentAccessToken}` },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const wos = data.work_orders || [];
+    const inv = data.spare_inventory || [];
+    cmmsCount.textContent = `${wos.length} Work Orders | ${inv.length} SKUs`;
+    cmmsBoard.innerHTML = "";
+
+    wos.slice(0, 4).forEach((wo) => {
+      const div = document.createElement("div");
+      div.className = "cmms-row";
+      div.textContent = `WO #${wo.wo_id} | ${wo.asset_id} | ${wo.status} | SKU: ${wo.reserved_sku || "None"} | ${wo.priority}`;
+      cmmsBoard.appendChild(div);
+    });
+    inv.slice(0, 3).forEach((item) => {
+      const div = document.createElement("div");
+      div.className = "cmms-row";
+      div.style.color = "#93c5fd";
+      div.textContent = `STOCK ${item.sku}: ${item.stock_qty} units @ ${item.bay_location} (${item.part_name})`;
+      cmmsBoard.appendChild(div);
+    });
+  } catch (_) {
+    // Non-fatal dashboard refresh error.
+  }
+}
+
+function updateCitationFromToolEvent(msg) {
+  if (msg.tool !== "search_enterprise_knowledge" || !msg.result) return;
+  const matches = msg.result.matches || [];
+  if (matches.length === 0) {
+    citationBody.textContent = "No matching OEM manual or incident ticket found.";
+    return;
+  }
+  const top = matches[0];
+  citationBody.innerHTML = "";
+  const docLine = document.createElement("div");
+  docLine.style.fontWeight = "600";
+  docLine.textContent = `Doc: ${top.source_doc} (${top.page_ref}, ${top.section_ref})`;
+  const textLine = document.createElement("div");
+  textLine.style.marginTop = "4px";
+  textLine.style.color = "#fde68a";
+  textLine.textContent = top.content_en || "";
+  citationBody.appendChild(docLine);
+  citationBody.appendChild(textLine);
+}
+
 async function refreshMicPermission() {
   if (!navigator.permissions || !navigator.permissions.query) {
     return;
@@ -237,10 +364,11 @@ async function connectSession() {
       throw new Error(`Dev token request failed (${tokenRes.status})`);
     }
     const tokenData = await tokenRes.json();
+    currentAccessToken = tokenData.access_token;
 
     const ticketRes = await fetch("/ws/ticket", {
       method: "POST",
-      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      headers: { Authorization: `Bearer ${currentAccessToken}` },
     });
     if (!ticketRes.ok) {
       throw new Error(`WebSocket ticket request failed (${ticketRes.status})`);
@@ -265,10 +393,20 @@ async function connectSession() {
       btnMicStart.disabled = false;
       btnCancel.disabled = false;
       btnSendText.disabled = false;
+      btnRefreshState.disabled = false;
+      waveformBar.classList.add("listening");
+      waveformText.textContent = "Connected — Ready for Hinglish / English voice";
+      refreshEnterpriseState();
     };
 
     ws.onmessage = (event) => {
       const msg = JSON.parse(event.data);
+      if (lastTurnSentMs > 0 && (msg.type === "audio_out" || (msg.type === "transcript" && msg.role === "agent"))) {
+        const ttfa = Math.max(1, Date.now() - lastTurnSentMs);
+        latencyVal.textContent = `${ttfa} ms`;
+        latencyVal.style.color = ttfa <= 800 ? "#22c55e" : "#f59e0b";
+        lastTurnSentMs = 0;
+      }
       if (msg.type === "transcript") {
         const tag = msg.simulated ? " [SIMULATED]" : "";
         appendLog(transcriptLog, `[${msg.role}]${tag} ${msg.text}`);
@@ -282,10 +420,13 @@ async function connectSession() {
         appendLog(transcriptLog, "[system] Interrupted — playback queue cleared");
       } else if (msg.type === "tool_event") {
         appendLog(toolLog, `${msg.tool} -> ${JSON.stringify(msg.result)}`);
+        updateCitationFromToolEvent(msg);
+        refreshEnterpriseState();
       } else if (msg.type === "tool_cancelled") {
         appendLog(toolLog, `CANCELLED IDs: ${JSON.stringify(msg.ids)}`);
       } else if (msg.type === "latency") {
         latencyVal.textContent = `${msg.ttfa_ms} ms`;
+        latencyVal.style.color = msg.ttfa_ms <= 800 ? "#22c55e" : "#f59e0b";
       } else if (msg.type === "error") {
         showError(`${msg.code || "ERROR"}: ${msg.message}`);
       }
@@ -303,6 +444,9 @@ async function connectSession() {
       btnMicStop.disabled = true;
       btnCancel.disabled = true;
       btnSendText.disabled = true;
+      btnRefreshState.disabled = true;
+      waveformBar.classList.remove("listening");
+      waveformText.textContent = "Disconnected";
       ws = null;
     };
 
@@ -377,6 +521,7 @@ function stopMic() {
   diagMicLevel.textContent = "0.0%";
   diagInputRate.textContent = "--";
   if (ws && ws.readyState === WebSocket.OPEN) {
+    lastTurnSentMs = Date.now();
     ws.send(JSON.stringify({ type: "user_turn_end" }));
     btnMicStart.disabled = false;
   }
@@ -388,6 +533,8 @@ btnDisconnect.addEventListener("click", () => ws && ws.close(1000, "User disconn
 btnMicStart.addEventListener("click", startMic);
 btnMicStop.addEventListener("click", stopMic);
 btnTestSpeaker.addEventListener("click", playLocalTestTone);
+btnNoiseSim.addEventListener("click", toggleShopNoiseSimulator);
+btnRefreshState.addEventListener("click", refreshEnterpriseState);
 btnCancel.addEventListener("click", () => {
   flushPlaybackQueue();
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -397,6 +544,7 @@ btnCancel.addEventListener("click", () => {
 btnSendText.addEventListener("click", () => {
   const txt = textInput.value.trim();
   if (!txt || !ws || ws.readyState !== WebSocket.OPEN) return;
+  lastTurnSentMs = Date.now();
   appendLog(transcriptLog, `[user] ${txt}`);
   ws.send(JSON.stringify({ type: "text_prompt", text: txt }));
   textInput.value = "";

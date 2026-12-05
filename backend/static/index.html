@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>VaniOps — M2 Voice Playground</title>
+  <title>VaniOps — Operator Console (VaniOps M2 Voice Playground)</title>
   <style>
     :root {
-      --bg: #0f1419;
-      --panel: #182028;
-      --border: #2b3846;
+      --bg: #0b1117;
+      --panel: #131b24;
+      --card-inner: #0d131a;
+      --border: #253342;
       --text: #e6edf3;
       --muted: #8b9bb0;
       --accent: #38bdf8;
@@ -18,17 +19,21 @@
     }
     * { box-sizing: border-box; }
     body {
-      margin: 0; padding: 20px;
+      margin: 0; padding: 18px;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg); color: var(--text);
     }
-    .container { max-width: 1020px; margin: 0 auto; display: grid; gap: 14px; }
+    .container { max-width: 1280px; margin: 0 auto; display: grid; gap: 14px; }
     .header, .card {
       background: var(--panel); border: 1px solid var(--border);
       border-radius: 10px; padding: 14px 16px;
     }
-    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
-    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .header {
+      display: flex; flex-wrap: wrap; justify-content: space-between;
+      align-items: center; gap: 10px;
+      background: linear-gradient(90deg, #0f172a, #131b24);
+    }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .badge {
       padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
       border: 1px solid var(--border); background: #10161c;
@@ -36,32 +41,64 @@
     .badge.mock { color: var(--warn); border-color: var(--warn); }
     .badge.live { color: var(--ok); border-color: var(--ok); }
     .badge.interrupted { color: var(--err); border-color: var(--err); }
+    .badge.noise-on { color: #fecaca; background: #7f1d1d; border-color: var(--err); }
+    .split-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 14px; align-items: start; }
+    @media (max-width: 920px) { .split-grid { grid-template-columns: 1fr; } }
+    .pane-title {
+      margin: 0 0 12px 0; font-size: 13px; letter-spacing: 0.06em;
+      text-transform: uppercase; color: var(--accent);
+      display: flex; justify-content: space-between; align-items: center;
+    }
     .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     button {
       background: #23303d; color: var(--text); border: 1px solid var(--border);
-      border-radius: 6px; padding: 8px 14px; cursor: pointer; font-weight: 600;
+      border-radius: 6px; padding: 8px 13px; cursor: pointer; font-weight: 600; font-size: 13px;
     }
     button.primary { background: #0284c7; border-color: #0ea5e9; }
     button.danger { background: #991b1b; border-color: #ef4444; }
+    button.active-noise { background: #b91c1c; border-color: #f87171; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     input[type="text"] {
-      flex: 1; min-width: 220px; padding: 8px 10px; border-radius: 6px;
-      border: 1px solid var(--border); background: #0d1217; color: var(--text);
+      flex: 1; min-width: 200px; padding: 8px 10px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--card-inner); color: var(--text);
     }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+    .waveform-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; margin-bottom: 12px; border-radius: 8px;
+      background: var(--card-inner); border: 1px solid var(--border);
+      font-size: 13px; color: var(--muted);
+    }
+    .waveform-bar.listening { border-color: var(--ok); color: var(--ok); }
+    .citation-box {
+      background: #17150d; border: 1px solid #854d0e; border-radius: 8px;
+      padding: 10px 12px; margin-bottom: 12px; font-size: 13px;
+    }
+    .citation-box .title { color: #fbbf24; font-weight: 700; margin-bottom: 4px; font-size: 12px; }
+    .cmms-box {
+      background: #0b1914; border: 1px solid #166534; border-radius: 8px;
+      padding: 10px 12px; margin-top: 12px; font-size: 12px;
+    }
+    .cmms-box .title {
+      color: #4ade80; font-weight: 700; margin-bottom: 6px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .cmms-row {
+      padding: 6px 8px; margin-top: 4px; border-radius: 6px;
+      background: rgba(0, 0, 0, 0.28); border: 1px solid #1e3a2f;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
     .diag-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
       gap: 8px; font-size: 12px;
     }
     .diag-item {
-      background: #0d1217; border: 1px solid var(--border); border-radius: 6px;
+      background: var(--card-inner); border: 1px solid var(--border); border-radius: 6px;
       padding: 7px 10px;
     }
     .diag-label { color: var(--muted); display: block; margin-bottom: 2px; }
     .diag-value { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 600; }
     .log {
-      height: 220px; overflow-y: auto; background: #0b1015;
+      height: 220px; overflow-y: auto; background: var(--card-inner);
       border: 1px solid var(--border); border-radius: 6px; padding: 10px;
       font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px;
       white-space: pre-wrap;
@@ -78,7 +115,7 @@
   <div class="container">
     <div class="header">
       <div>
-        <h2 style="margin:0 0 4px 0;">VaniOps M2 Voice Playground</h2>
+        <h2 style="margin:0 0 4px 0;">VaniOps | Plant Floor Voice Knowledge &amp; Decision Copilot</h2>
         <div class="meta">
           <span>Status: <strong id="connStatus">Disconnected</strong></span>
           <span>Duration: <strong id="durationVal">0s</strong></span>
@@ -86,6 +123,7 @@
         </div>
       </div>
       <div class="badges">
+        <span id="noiseBadge" class="badge">NOISE SIM: OFF</span>
         <span id="providerBadge" class="badge mock">OFFLINE MOCK (SIMULATED)</span>
         <span id="interruptBadge" class="badge" style="display:none;">INTERRUPTED</span>
       </div>
@@ -93,29 +131,64 @@
 
     <div id="errorBox" class="error-box"></div>
 
-    <div class="card">
-      <div class="controls">
-        <button id="btnConnect" class="primary">Connect</button>
-        <button id="btnDisconnect" class="danger" disabled>Disconnect</button>
-        <button id="btnMicStart" disabled>Start Mic</button>
-        <button id="btnMicStop" disabled>Stop Mic</button>
-        <button id="btnCancel" disabled>Interrupt / Cancel</button>
-        <button id="btnTestSpeaker">Test Speaker (Local Tone)</button>
+    <div class="split-grid">
+      <div class="card">
+        <div class="pane-title">
+          <span>Live Voice Console (Hinglish / Regional)</span>
+          <span style="font-size:11px;color:var(--muted);">16kHz In / 24kHz Out</span>
+        </div>
+        <div id="waveformBar" class="waveform-bar">
+          <span id="waveformText">Idle — Connect to start hands-free shop-floor session</span>
+          <span>Barge-In Ready</span>
+        </div>
+        <div class="controls">
+          <button id="btnConnect" class="primary">Connect</button>
+          <button id="btnDisconnect" class="danger" disabled>Disconnect</button>
+          <button id="btnMicStart" disabled>Start Mic</button>
+          <button id="btnMicStop" disabled>Stop Mic</button>
+          <button id="btnCancel" disabled>Interrupt / Cancel</button>
+          <button id="btnTestSpeaker">Test Speaker (Local Tone)</button>
+          <button id="btnNoiseSim">Simulate Shop Noise (80dB)</button>
+        </div>
+        <div class="controls" style="margin-top:10px;">
+          <input id="textInput" type="text" placeholder="Hinglish / English prompt (e.g. CNC-04 mein E-402 error aa raha hai)" />
+          <button id="btnSendText" disabled>Send Text</button>
+        </div>
+        <h4 style="margin:12px 0 6px 0;font-size:13px;">Live Transcript</h4>
+        <div id="transcriptLog" class="log"></div>
+        <div class="note">
+          <strong>Audio Modes:</strong>
+          <em>Local Speaker Test</em> plays a 440 Hz tone. <em>Shop Noise Sim</em> plays local 80 dB CNC ambience.
+          <em>Offline Mock</em> emits silent 64-byte PCM frames. <em>Live Gemini</em> streams 24 kHz spoken audio.
+        </div>
       </div>
-      <div class="controls" style="margin-top:10px;">
-        <input id="textInput" type="text" placeholder="Optional text prompt (e.g. CNC-04 fault E-402)" />
-        <button id="btnSendText" disabled>Send Text</button>
-      </div>
-      <div class="note">
-        <strong>Audio Modes:</strong>
-        <em>Local Speaker Test</em> plays a local 440 Hz Web Audio tone (no API calls).
-        <em>Offline Mock</em> emits silent 64-byte PCM frames for protocol verification.
-        <em>Live Gemini</em> (disabled in offline mode) streams 24 kHz spoken audio.
+
+      <div class="card">
+        <div class="pane-title">
+          <span>Grounded Knowledge &amp; Live ERP Actions</span>
+          <button id="btnRefreshState" style="padding:4px 10px;font-size:11px;" disabled>Refresh ERP</button>
+        </div>
+
+        <div id="citationCard" class="citation-box">
+          <div class="title">SOURCE CITATION (CROSS-LANGUAGE RETRIEVAL)</div>
+          <div id="citationBody" style="color:var(--muted);">Awaiting knowledge query (e.g. CNC-04 fault E-402)...</div>
+        </div>
+
+        <h4 style="margin:0 0 6px 0;font-size:13px;">Function Call Trace (Enterprise Tools)</h4>
+        <div id="toolLog" class="log" style="height:150px;"></div>
+
+        <div class="cmms-box">
+          <div class="title">
+            <span>LIVE CMMS WORK ORDERS &amp; SPARE STOCK</span>
+            <span id="cmmsCount" style="color:var(--muted);font-weight:500;">Not connected</span>
+          </div>
+          <div id="cmmsBoard"></div>
+        </div>
       </div>
     </div>
 
     <div class="card">
-      <h3 style="margin:0 0 10px 0;">Audio &amp; Session Diagnostics</h3>
+      <h3 style="margin:0 0 10px 0;font-size:14px;">Audio &amp; Session Diagnostics (VaniOps M2 Voice Playground)</h3>
       <div class="diag-grid">
         <div class="diag-item"><span class="diag-label">WebSocket State</span><span id="diagWsState" class="diag-value">Disconnected</span></div>
         <div class="diag-item"><span class="diag-label">Connections</span><span id="diagConnectCount" class="diag-value">0</span></div>
@@ -132,17 +205,6 @@
         <div class="diag-item"><span class="diag-label">Playback Context</span><span id="diagPlaybackState" class="diag-value">uninitialized</span></div>
         <div class="diag-item"><span class="diag-label">Playback Queue</span><span id="diagPlaybackDepth" class="diag-value">0</span></div>
         <div class="diag-item" style="grid-column: span 2;"><span class="diag-label">Latest Sanitized Error</span><span id="diagLastError" class="diag-value">None</span></div>
-      </div>
-    </div>
-
-    <div class="grid">
-      <div class="card">
-        <h3 style="margin-top:0;">Live Transcript</h3>
-        <div id="transcriptLog" class="log"></div>
-      </div>
-      <div class="card">
-        <h3 style="margin-top:0;">Read-Only Tool Events</h3>
-        <div id="toolLog" class="log"></div>
       </div>
     </div>
   </div>
