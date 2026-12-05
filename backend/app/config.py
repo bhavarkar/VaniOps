@@ -372,6 +372,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         max_session_duration_seconds=_parse_positive_int(
             source.get("VANIOPS_MAX_SESSION_DURATION_SECONDS"), 180, "VANIOPS_MAX_SESSION_DURATION_SECONDS"
         ),
+        live_max_session_duration_seconds=_parse_positive_int(
+            source.get("VANIOPS_LIVE_MAX_SESSION_DURATION_SECONDS"), 60, "VANIOPS_LIVE_MAX_SESSION_DURATION_SECONDS"
+        ),
         max_concurrent_sessions=_parse_positive_int(
             source.get("VANIOPS_MAX_CONCURRENT_SESSIONS"), 2, "VANIOPS_MAX_CONCURRENT_SESSIONS"
         ),
