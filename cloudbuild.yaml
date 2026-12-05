@@ -1,0 +1,43 @@
+substitutions:
+  _REGION: us-central1
+  _SERVICE: vaniops-backend
+  _REPO: cloud-run-source-deploy
+  _SERVICE_ACCOUNT: vaniops-runner@vaniops-hackathon.iam.gserviceaccount.com
+  _ALLOWED_ORIGINS: https://vaniops-backend-1019269652662.us-central1.run.app
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA
+      - ./backend
+
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA
+      - --region=${_REGION}
+      - --platform=managed
+      - --service-account=${_SERVICE_ACCOUNT}
+      - --allow-unauthenticated
+      - --port=8080
+      - --cpu=1
+      - --memory=1Gi
+      - --timeout=300
+      - --concurrency=20
+      - --min-instances=0
+      - --max-instances=2
+      - --set-env-vars=VANIOPS_DEPLOYMENT_MODE=cloud,VANIOPS_OFFLINE_MODE=false,VANIOPS_ALLOW_DEV_AUTH=false,VANIOPS_CLOUD_AUTH_CONFIGURED=true,VANIOPS_VOICE_PROVIDER=gemini_live,VANIOPS_ALLOW_LIVE_MODEL_CALLS=true,VANIOPS_ENABLE_CLOUD_FIRESTORE=true,VANIOPS_REPOSITORY_MODE=firestore,VANIOPS_ENABLE_WRITE_TOOLS=true,GCP_PROJECT_ID=vaniops-hackathon,GCP_LOCATION=us-central1,VANIOPS_LIVE_MAX_SESSION_DURATION_SECONDS=60,VANIOPS_LIVE_MAX_CONCURRENT_SESSIONS=2,VANIOPS_ALLOWED_ORIGINS=${_ALLOWED_ORIGINS}
+      - --set-secrets=VANIOPS_AUTH_SECRET=vaniops-auth-secret:latest,VANIOPS_DEMO_PASSCODE=vaniops-demo-passcode:latest
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA

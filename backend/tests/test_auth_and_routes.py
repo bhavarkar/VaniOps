@@ -126,3 +126,48 @@ def test_operator_cannot_grant_supervisor_privileges(test_app, operator_token: s
     assert principal.role == "operator"
     with pytest.raises(AuthorizationError):
         require_role(principal, ("supervisor",))
+
+
+def test_cloud_demo_passcode_auth_and_fail_closed_without_secrets() -> None:
+    # Missing secrets in cloud mode must fail closed
+    unconfigured_cloud = Settings(
+        deployment_mode="cloud",
+        offline_mode=False,
+        allow_dev_auth=False,
+        cloud_auth_configured=True,
+        auth_secret="",
+        demo_passcode="",
+    )
+    app_unconfigured = create_app(settings=unconfigured_cloud)
+    client_unconfigured = TestClient(app_unconfigured)
+    assert client_unconfigured.get("/health").json()["auth_mode"] == "disabled"
+    assert client_unconfigured.post("/auth/demo-login", json={"subject": "op", "role": "operator", "passcode": "x"}).status_code == 404
+
+    # Configured Secret Manager secrets enable /auth/demo-login and keep /auth/dev-token disabled
+    configured_cloud = Settings(
+        deployment_mode="cloud",
+        offline_mode=False,
+        allow_dev_auth=False,
+        cloud_auth_configured=True,
+        auth_secret="test-cloud-secret-at-least-16-chars",
+        demo_passcode="demo-pass-1234",
+    )
+    app_cloud = create_app(settings=configured_cloud)
+    client_cloud = TestClient(app_cloud)
+    assert client_cloud.get("/health").json()["auth_mode"] == "cloud_passcode"
+    assert client_cloud.post("/auth/dev-token", json={"subject": "op", "role": "operator"}).status_code == 404
+
+    bad_login = client_cloud.post(
+        "/auth/demo-login",
+        json={"subject": "op-cloud", "role": "operator", "passcode": "wrong-pass"},
+    )
+    assert bad_login.status_code == 401
+
+    ok_login = client_cloud.post(
+        "/auth/demo-login",
+        json={"subject": "op-cloud", "role": "operator", "passcode": "demo-pass-1234"},
+    )
+    assert ok_login.status_code == 200
+    token = ok_login.json()["access_token"]
+    state_resp = client_cloud.get("/state", headers={"Authorization": f"Bearer {token}"})
+    assert state_resp.status_code == 200

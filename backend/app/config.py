@@ -126,6 +126,7 @@ class Settings:
     # Authentication & tickets
     allow_dev_auth: bool = True
     auth_secret: str = ""
+    demo_passcode: str = ""
     auth_token_ttl_seconds: int = 3600
     ws_ticket_ttl_seconds: int = 30
     max_ws_tickets: int = 100
@@ -356,6 +357,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         enable_write_tools=enable_write_tools,
         allow_dev_auth=allow_dev_auth,
         auth_secret=source.get("VANIOPS_AUTH_SECRET", ""),
+        demo_passcode=source.get("VANIOPS_DEMO_PASSCODE", ""),
         auth_token_ttl_seconds=_parse_positive_int(
             source.get("VANIOPS_AUTH_TOKEN_TTL_SECONDS"), 3600, "VANIOPS_AUTH_TOKEN_TTL_SECONDS"
         ),

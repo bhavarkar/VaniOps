@@ -24,6 +24,7 @@ const diagPlaybackDepth = document.getElementById("diagPlaybackDepth");
 const diagLastError = document.getElementById("diagLastError");
 
 const btnConnect = document.getElementById("btnConnect");
+const demoPasscodeInput = document.getElementById("demoPasscodeInput");
 const btnDisconnect = document.getElementById("btnDisconnect");
 const btnMicStart = document.getElementById("btnMicStart");
 const btnMicStop = document.getElementById("btnMicStop");
@@ -58,6 +59,7 @@ let pcmFramesSent = 0;
 let pcmBytesSent = 0;
 let audioFramesRecv = 0;
 let audioBytesRecv = 0;
+let currentAuthMode = "dev_local";
 let currentAccessToken = null;
 let lastTurnSentMs = 0;
 let noiseSimActive = false;
@@ -336,6 +338,10 @@ async function refreshHealth() {
   try {
     const res = await fetch("/health");
     const data = await res.json();
+    currentAuthMode = data.auth_mode || "dev_local";
+    if (demoPasscodeInput) {
+      demoPasscodeInput.style.display = currentAuthMode === "cloud_passcode" ? "inline-block" : "none";
+    }
     const isLive = data.voice_provider_mode === "gemini_live" && data.allow_live_model_calls;
     diagProviderMode.textContent = data.voice_provider_mode || "offline_mock";
     providerBadge.textContent = isLive
@@ -355,13 +361,26 @@ async function connectSession() {
   connStatus.textContent = "Authenticating...";
   diagWsState.textContent = "Connecting";
   try {
-    const tokenRes = await fetch("/auth/dev-token", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subject: "playground-op", role: "operator" }),
-    });
+    let tokenRes;
+    if (currentAuthMode === "cloud_passcode") {
+      const passcode = (demoPasscodeInput && demoPasscodeInput.value ? demoPasscodeInput.value : "").trim();
+      if (!passcode) {
+        throw new Error("Enter Demo Passcode before connecting.");
+      }
+      tokenRes = await fetch("/auth/demo-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subject: "playground-op", role: "operator", passcode }),
+      });
+    } else {
+      tokenRes = await fetch("/auth/dev-token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subject: "playground-op", role: "operator" }),
+      });
+    }
     if (!tokenRes.ok) {
-      throw new Error(`Dev token request failed (${tokenRes.status})`);
+      throw new Error(`Auth request failed (${tokenRes.status})`);
     }
     const tokenData = await tokenRes.json();
     currentAccessToken = tokenData.access_token;

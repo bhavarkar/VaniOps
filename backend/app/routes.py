@@ -34,6 +34,12 @@ class DevTokenRequest(BaseModel):
     role: Literal["operator", "supervisor"] = "operator"
 
 
+class DemoLoginRequest(BaseModel):
+    subject: str = Field(min_length=1, max_length=64)
+    role: Literal["operator", "supervisor"] = "operator"
+    passcode: str = Field(min_length=1, max_length=128)
+
+
 def build_router(
     *,
     settings: Settings,
@@ -66,6 +72,11 @@ def build_router(
 
     @router.get("/health")
     async def health() -> dict[str, object]:
+        auth_mode = (
+            "cloud_passcode"
+            if auth_service.cloud_demo_auth_enabled
+            else ("dev_local" if auth_service.dev_auth_enabled else "disabled")
+        )
         return {
             "status": "ok",
             "offline_mode": settings.offline_mode,
@@ -74,6 +85,7 @@ def build_router(
             "project": settings.gcp_project_id,
             "model": settings.gemini_live_model,
             "write_tools_enabled": settings.enable_write_tools,
+            "auth_mode": auth_mode,
         }
 
     @router.get("/state")
@@ -152,6 +164,37 @@ def build_router(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=str(exc),
                 )
+            return {
+                "access_token": token,
+                "token_type": "bearer",
+                "role": body.role,
+                "expires_in": settings.auth_token_ttl_seconds,
+            }
+
+    if auth_service.cloud_demo_auth_enabled:
+
+        @router.post("/auth/demo-login")
+        async def cloud_demo_login(body: DemoLoginRequest) -> dict[str, object]:
+            try:
+                token = auth_service.issue_cloud_demo_token(
+                    body.subject, body.role, body.passcode
+                )
+            except AuthenticationError:
+                audit_logger.emit(
+                    "cloud_demo_login_rejected",
+                    actor_id=body.subject,
+                    details={"surface": "http"},
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid demo passcode or credentials.",
+                )
+            audit_logger.emit(
+                "cloud_demo_login_succeeded",
+                actor_id=body.subject,
+                actor_role=body.role,
+                details={"surface": "http"},
+            )
             return {
                 "access_token": token,
                 "token_type": "bearer",

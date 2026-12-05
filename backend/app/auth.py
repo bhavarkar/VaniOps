@@ -156,11 +156,20 @@ class AuthService:
     ) -> None:
         self._settings = settings
         self._clock = clock or time.time
+        self._dev_secret: bytes | None = None
+        self._cloud_secret: bytes | None = None
+        self._demo_passcode: str | None = None
         if settings.deployment_mode == "local" and settings.allow_dev_auth:
             secret = settings.auth_secret.strip() if settings.auth_secret else secrets.token_urlsafe(32)
-            self._dev_secret: bytes | None = secret.encode("utf-8")
-        else:
-            self._dev_secret = None
+            self._dev_secret = secret.encode("utf-8")
+        elif (
+            settings.deployment_mode == "cloud"
+            and settings.cloud_auth_configured
+            and len(settings.auth_secret.strip()) >= 16
+            and len(settings.demo_passcode.strip()) >= 8
+        ):
+            self._cloud_secret = settings.auth_secret.strip().encode("utf-8")
+            self._demo_passcode = settings.demo_passcode.strip()
 
     @property
     def dev_auth_enabled(self) -> bool:
@@ -170,16 +179,16 @@ class AuthService:
             and self._dev_secret is not None
         )
 
-    def issue_dev_token(
-        self,
-        subject: str,
-        role: str = "operator",
-        *,
-        ttl_seconds: int | None = None,
-    ) -> str:
-        """Issue a signed prototype token in local dev mode only."""
-        if not self.dev_auth_enabled or self._dev_secret is None:
-            raise AuthenticationError("Development token issuance is disabled.")
+    @property
+    def cloud_demo_auth_enabled(self) -> bool:
+        return (
+            self._settings.deployment_mode == "cloud"
+            and self._settings.cloud_auth_configured
+            and self._cloud_secret is not None
+            and self._demo_passcode is not None
+        )
+
+    def _sign_token(self, secret: bytes, subject: str, role: str, ttl_seconds: int | None = None) -> str:
         clean_subject = subject.strip()
         if not clean_subject or len(clean_subject) > 64:
             raise AuthenticationError("Invalid subject identifier.")
@@ -198,8 +207,35 @@ class AuthService:
             "exp": now + ttl,
         }
         payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-        sig = hmac.new(self._dev_secret, payload_b64.encode("ascii"), hashlib.sha256).digest()
+        sig = hmac.new(secret, payload_b64.encode("ascii"), hashlib.sha256).digest()
         return f"v1.{payload_b64}.{_b64url_encode(sig)}"
+
+    def issue_dev_token(
+        self,
+        subject: str,
+        role: str = "operator",
+        *,
+        ttl_seconds: int | None = None,
+    ) -> str:
+        """Issue a signed prototype token in local dev mode only."""
+        if not self.dev_auth_enabled or self._dev_secret is None:
+            raise AuthenticationError("Development token issuance is disabled.")
+        return self._sign_token(self._dev_secret, subject, role, ttl_seconds=ttl_seconds)
+
+    def issue_cloud_demo_token(
+        self,
+        subject: str,
+        role: str,
+        passcode: str,
+        *,
+        ttl_seconds: int | None = None,
+    ) -> str:
+        """Issue a signed session token in cloud mode after verifying Secret Manager passcode."""
+        if not self.cloud_demo_auth_enabled or self._cloud_secret is None or self._demo_passcode is None:
+            raise AuthenticationError("Cloud demo authentication is not configured.")
+        if not passcode or not hmac.compare_digest(passcode.strip(), self._demo_passcode):
+            raise AuthenticationError("Invalid demo passcode.")
+        return self._sign_token(self._cloud_secret, subject, role, ttl_seconds=ttl_seconds)
 
     def verify_bearer_header(self, authorization_header: str | None) -> AuthPrincipal:
         """Verify an ``Authorization: Bearer <token>`` header."""
@@ -211,10 +247,14 @@ class AuthService:
         return self.verify_token(parts[1].strip())
 
     def verify_token(self, token: str) -> AuthPrincipal:
-        """Verify a signed session token. Fails closed in cloud mode."""
+        """Verify a signed session token. Fails closed in cloud mode unless configured."""
         if self._settings.deployment_mode == "cloud":
-            raise AuthenticationError("Cloud authentication verifier is not configured.")
-        if not self.dev_auth_enabled or self._dev_secret is None:
+            if not self.cloud_demo_auth_enabled or self._cloud_secret is None:
+                raise AuthenticationError("Cloud authentication verifier is not configured.")
+            active_secret = self._cloud_secret
+        elif self.dev_auth_enabled and self._dev_secret is not None:
+            active_secret = self._dev_secret
+        else:
             raise AuthenticationError("Authentication is disabled or unconfigured.")
 
         segments = token.split(".")
@@ -223,7 +263,7 @@ class AuthService:
 
         _, payload_b64, sig_b64 = segments
         expected_sig = hmac.new(
-            self._dev_secret, payload_b64.encode("ascii"), hashlib.sha256
+            active_secret, payload_b64.encode("ascii"), hashlib.sha256
         ).digest()
         try:
             provided_sig = _b64url_decode(sig_b64)
