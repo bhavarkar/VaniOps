@@ -231,8 +231,15 @@ async def run_voice_session(
             pass
     except WebSocketDisconnect:
         end_reason = "client_disconnect"
-    except Exception:
+    except Exception as exc:
         end_reason = "internal_error"
+        audit_logger.emit(
+            "ws_session_exception",
+            actor_id=principal.subject,
+            actor_role=principal.role,
+            session_id=slot.session_id,
+            details={"exc_type": type(exc).__name__},
+        )
         try:
             await websocket.send_json({
                 "type": "error",

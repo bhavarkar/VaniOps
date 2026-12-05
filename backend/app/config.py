@@ -245,7 +245,7 @@ def validate_credential_quota_project(
         sa_email = str(getattr(credentials, "service_account_email", "") or "")
         allowed_sa_suffix = f"@{AUTHORIZED_GCP_PROJECT_ID}.iam.gserviceaccount.com"
         allowed_compute_sa = f"{AUTHORIZED_GCP_PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
-        if sa_email.endswith(allowed_sa_suffix) or sa_email == allowed_compute_sa:
+        if sa_email == "default" or sa_email.endswith(allowed_sa_suffix) or sa_email == allowed_compute_sa:
             return
     raise ConfigurationError(
         f"Credential quota project {quota_project!r} does not match "
