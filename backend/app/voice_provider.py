@@ -552,7 +552,17 @@ class VertexGeminiLiveProvider:
 
         if self._credentials_loader is not None:
             creds, _ = self._credentials_loader()
-            validate_credential_quota_project(creds)
+            validate_credential_quota_project(
+                creds,
+                allow_cloud_service_account=(self._settings.deployment_mode == "cloud"),
+            )
+        elif self._settings.deployment_mode == "cloud":
+            import google.auth
+
+            creds, _ = google.auth.default(
+                scopes=["https://www.googleapis.com/auth/cloud-platform"]
+            )
+            validate_credential_quota_project(creds, allow_cloud_service_account=True)
         else:
             creds, _ = load_isolated_adc_credentials()
 
