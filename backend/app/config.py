@@ -193,8 +193,6 @@ class Settings:
             raise ConfigurationError(
                 "Firestore repository_mode='firestore' requires explicit enable_cloud_firestore=True."
             )
-        if self.enable_write_tools:
-            raise ConfigurationError("Write tools are disabled until Milestone M4.")
         if "*" in self.allowed_origins:
             raise ConfigurationError("Wildcard CORS/WebSocket origin '*' is forbidden.")
 

@@ -104,6 +104,7 @@ def create_app(
         voice_provider=resolved_provider,
         session_manager=session_manager,
         audit_logger=resolved_audit,
+        confirmation_machine=tool_registry.confirmation_machine,
     )
     app.include_router(router)
 

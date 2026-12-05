@@ -9,8 +9,11 @@ injectable async repository interface. Offline mode uses
 
 from __future__ import annotations
 
+import asyncio
 import re
+import secrets
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import Any, Callable, Protocol
 
 from app.config import (
@@ -69,6 +72,30 @@ class EnterpriseRepository(Protocol):
     async def search_inventory(self, sku_or_part: str, limit: int = 5) -> list[dict[str, Any]]:
         ...
 
+    async def create_work_order_atomic(
+        self,
+        *,
+        asset_id: str,
+        issue_summary: str,
+        reserved_sku: str | None,
+        priority: str,
+        operator_id: str,
+        session_id: str,
+        payload_hash: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        ...
+
+    async def save_pending_sop(
+        self,
+        *,
+        asset_id: str,
+        resolution_summary: str,
+        operator_id: str,
+        session_id: str,
+    ) -> dict[str, Any]:
+        ...
+
 
 class InMemoryEnterpriseRepository:
     """Thread/async-safe in-memory repository backed by synthetic local fixtures."""
@@ -78,6 +105,8 @@ class InMemoryEnterpriseRepository:
         self._knowledge: list[dict[str, Any]] = deepcopy(data.get("knowledge_chunks", []))
         self._inventory: list[dict[str, Any]] = deepcopy(data.get("spare_inventory", []))
         self._work_orders: list[dict[str, Any]] = deepcopy(data.get("work_orders", []))
+        self._pending_sops: list[dict[str, Any]] = []
+        self._write_lock = asyncio.Lock()
 
     async def list_knowledge_chunks(self, limit: int = 15) -> list[dict[str, Any]]:
         bounded = max(1, min(limit, 50))
@@ -122,6 +151,86 @@ class InMemoryEnterpriseRepository:
                 matches.append(row)
 
         return deepcopy(matches[:bounded])
+
+    async def create_work_order_atomic(
+        self,
+        *,
+        asset_id: str,
+        issue_summary: str,
+        reserved_sku: str | None,
+        priority: str,
+        operator_id: str,
+        session_id: str,
+        payload_hash: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        async with self._write_lock:
+            for existing in self._work_orders:
+                if existing.get("idempotency_key") == idempotency_key:
+                    return {"status": "OK", "idempotent_replay": True, "work_order": deepcopy(existing)}
+
+            sku_clean = reserved_sku.strip() if reserved_sku else None
+            reserved_row: dict[str, Any] | None = None
+            if sku_clean:
+                for row in self._inventory:
+                    if str(row.get("sku", "")).lower() == sku_clean.lower():
+                        reserved_row = row
+                        break
+                if reserved_row is None:
+                    return {
+                        "status": "NOT_FOUND",
+                        "retryable": False,
+                        "message": f"Spare SKU {sku_clean!r} not found; work order aborted.",
+                    }
+                if int(reserved_row.get("stock_qty", 0)) < 1:
+                    return {
+                        "status": "OUT_OF_STOCK",
+                        "retryable": False,
+                        "message": f"Spare SKU {sku_clean!r} has 0 stock; work order aborted.",
+                    }
+                reserved_row["stock_qty"] = int(reserved_row["stock_qty"]) - 1
+
+            wo_id = f"WO-{secrets.token_hex(3).upper()}"
+            work_order = {
+                "wo_id": wo_id,
+                "asset_id": asset_id,
+                "issue_summary": issue_summary,
+                "reserved_sku": sku_clean,
+                "priority": priority,
+                "status": "OPEN",
+                "operator_id": operator_id,
+                "session_id": session_id,
+                "payload_hash": payload_hash,
+                "idempotency_key": idempotency_key,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "synthetic": True,
+            }
+            self._work_orders.append(work_order)
+            return {"status": "OK", "idempotent_replay": False, "work_order": deepcopy(work_order)}
+
+    async def save_pending_sop(
+        self,
+        *,
+        asset_id: str,
+        resolution_summary: str,
+        operator_id: str,
+        session_id: str,
+    ) -> dict[str, Any]:
+        async with self._write_lock:
+            sop_id = f"SOP-PEND-{secrets.token_hex(3).upper()}"
+            entry = {
+                "sop_id": sop_id,
+                "asset_id": asset_id,
+                "resolution_summary": resolution_summary,
+                "operator_id": operator_id,
+                "session_id": session_id,
+                "status": "PENDING_SUPERVISOR_REVIEW",
+                "published": False,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "synthetic": True,
+            }
+            self._pending_sops.append(entry)
+            return deepcopy(entry)
 
 
 class FirestoreEnterpriseRepository:
@@ -275,3 +384,98 @@ class FirestoreEnterpriseRepository:
             if term in sku_val or term in part_val or any(tok in part_val or tok in sku_val for tok in tokens):
                 matches.append(row)
         return matches[:bounded]
+
+    async def create_work_order_atomic(
+        self,
+        *,
+        asset_id: str,
+        issue_summary: str,
+        reserved_sku: str | None,
+        priority: str,
+        operator_id: str,
+        session_id: str,
+        payload_hash: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        from google.cloud import firestore
+
+        client = self._get_client()
+        sku_clean = reserved_sku.strip() if reserved_sku else None
+        wo_id = f"WO-{secrets.token_hex(3).upper()}"
+        wo_ref = client.collection("work_orders").document(wo_id)
+        idem_ref = client.collection("work_order_idempotency").document(
+            idempotency_key.replace("/", "_")
+        )
+
+        @firestore.async_transactional
+        async def _txn_create(transaction: Any) -> dict[str, Any]:
+            idem_snap = await idem_ref.get(transaction=transaction)
+            if idem_snap.exists:
+                existing_data = dict(idem_snap.to_dict() or {})
+                return {
+                    "status": "OK",
+                    "idempotent_replay": True,
+                    "work_order": existing_data.get("work_order", {}),
+                }
+
+            if sku_clean:
+                inv_ref = client.collection("spare_inventory").document(sku_clean)
+                inv_snap = await inv_ref.get(transaction=transaction)
+                if not inv_snap.exists:
+                    return {
+                        "status": "NOT_FOUND",
+                        "retryable": False,
+                        "message": f"Spare SKU {sku_clean!r} not found; work order aborted.",
+                    }
+                inv_data = dict(inv_snap.to_dict() or {})
+                qty = int(inv_data.get("stock_qty", 0))
+                if qty < 1:
+                    return {
+                        "status": "OUT_OF_STOCK",
+                        "retryable": False,
+                        "message": f"Spare SKU {sku_clean!r} has 0 stock; work order aborted.",
+                    }
+                transaction.update(inv_ref, {"stock_qty": qty - 1})
+
+            work_order = {
+                "wo_id": wo_id,
+                "asset_id": asset_id,
+                "issue_summary": issue_summary,
+                "reserved_sku": sku_clean,
+                "priority": priority,
+                "status": "OPEN",
+                "operator_id": operator_id,
+                "session_id": session_id,
+                "payload_hash": payload_hash,
+                "idempotency_key": idempotency_key,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            transaction.set(wo_ref, work_order)
+            transaction.set(idem_ref, {"wo_id": wo_id, "work_order": work_order})
+            return {"status": "OK", "idempotent_replay": False, "work_order": work_order}
+
+        transaction = client.transaction()
+        return await _txn_create(transaction)
+
+    async def save_pending_sop(
+        self,
+        *,
+        asset_id: str,
+        resolution_summary: str,
+        operator_id: str,
+        session_id: str,
+    ) -> dict[str, Any]:
+        client = self._get_client()
+        sop_id = f"SOP-PEND-{secrets.token_hex(3).upper()}"
+        entry = {
+            "sop_id": sop_id,
+            "asset_id": asset_id,
+            "resolution_summary": resolution_summary,
+            "operator_id": operator_id,
+            "session_id": session_id,
+            "status": "PENDING_SUPERVISOR_REVIEW",
+            "published": False,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        await client.collection("pending_sops").document(sop_id).set(entry)
+        return entry

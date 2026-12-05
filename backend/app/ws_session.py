@@ -16,6 +16,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from app.audit import AuditLogger
 from app.auth import AuthPrincipal
 from app.config import Settings
+from app.confirmation import ConfirmationStateMachine
 from app.voice_provider import VoiceProvider, VoiceProviderSession
 
 MAX_TEXT_PROMPT_CHARS = 1000
@@ -126,6 +127,7 @@ async def run_voice_session(
     provider: VoiceProvider,
     session_manager: SessionManager,
     audit_logger: AuditLogger,
+    confirmation_machine: ConfirmationStateMachine | None = None,
 ) -> None:
     """Run a bounded, validated voice session and guarantee cleanup."""
     provider_session: VoiceProviderSession | None = None
@@ -177,14 +179,26 @@ async def run_voice_session(
                     audio_bytes_received += len(parsed)
                     await provider_session.send_audio(parsed)
                 elif mtype == "text_prompt":
+                    if confirmation_machine is not None:
+                        confirmation_machine.record_subsequent_user_turn(slot.session_id)
                     await provider_session.send_text(parsed)
                 elif mtype == "user_turn_end":
+                    if confirmation_machine is not None:
+                        confirmation_machine.record_subsequent_user_turn(slot.session_id)
                     await provider_session.end_turn()
                 elif mtype == "cancel":
+                    if confirmation_machine is not None:
+                        confirmation_machine.invalidate_session(slot.session_id)
                     await provider_session.cancel()
 
         async def from_provider() -> None:
             async for event in provider_session.events():
+                if confirmation_machine is not None:
+                    ev_type = event.get("type")
+                    if ev_type == "interrupted":
+                        confirmation_machine.invalidate_session(slot.session_id)
+                    elif ev_type == "turn_complete":
+                        confirmation_machine.mark_readback_delivered(slot.session_id)
                 await websocket.send_json(event)
 
         async def _run_pump() -> None:
@@ -229,6 +243,8 @@ async def run_voice_session(
         except Exception:
             pass
     finally:
+        if confirmation_machine is not None:
+            confirmation_machine.invalidate_session(slot.session_id)
         if provider_session is not None:
             try:
                 await provider_session.close()

@@ -21,6 +21,7 @@ from app.auth import (
     require_role,
 )
 from app.config import Settings
+from app.confirmation import ConfirmationStateMachine
 from app.repository import EnterpriseRepository
 from app.voice_provider import VoiceProvider
 from app.ws_session import SessionManager, run_voice_session
@@ -42,6 +43,7 @@ def build_router(
     voice_provider: VoiceProvider,
     session_manager: SessionManager,
     audit_logger: AuditLogger,
+    confirmation_machine: ConfirmationStateMachine | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -71,7 +73,7 @@ def build_router(
             "allow_live_model_calls": settings.allow_live_model_calls,
             "project": settings.gcp_project_id,
             "model": settings.gemini_live_model,
-            "write_tools_enabled": False,
+            "write_tools_enabled": settings.enable_write_tools,
         }
 
     @router.get("/state")
@@ -218,6 +220,7 @@ def build_router(
             provider=voice_provider,
             session_manager=session_manager,
             audit_logger=audit_logger,
+            confirmation_machine=confirmation_machine,
         )
 
     return router

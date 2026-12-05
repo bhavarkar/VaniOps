@@ -25,7 +25,11 @@ from app.config import (
     validate_credential_quota_project,
 )
 from app.prompts import VANIOPS_SYSTEM_INSTRUCTION
-from app.tools import GEMINI_ACTIVE_TOOL_DECLARATIONS, EnterpriseToolRegistry
+from app.tools import (
+    GEMINI_ACTIVE_TOOL_DECLARATIONS,
+    GEMINI_WRITE_TOOL_DECLARATIONS,
+    EnterpriseToolRegistry,
+)
 
 
 @dataclass(frozen=True)
@@ -223,7 +227,15 @@ def build_live_connect_config(settings: Settings) -> Any:
         system_instruction=types.Content(
             parts=[types.Part(text=VANIOPS_SYSTEM_INSTRUCTION)]
         ),
-        tools=[types.Tool(function_declarations=GEMINI_ACTIVE_TOOL_DECLARATIONS)],
+        tools=[
+            types.Tool(
+                function_declarations=(
+                    [*GEMINI_ACTIVE_TOOL_DECLARATIONS, *GEMINI_WRITE_TOOL_DECLARATIONS]
+                    if settings.enable_write_tools
+                    else GEMINI_ACTIVE_TOOL_DECLARATIONS
+                )
+            )
+        ],
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
     )
