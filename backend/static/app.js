@@ -275,7 +275,7 @@ async function refreshEnterpriseState() {
     if (!res.ok) return;
     const data = await res.json();
     const wos = data.work_orders || [];
-    const inv = data.spare_inventory || [];
+    const inv = data.inventory || data.spare_inventory || [];
     cmmsCount.textContent = `${wos.length} Work Orders | ${inv.length} SKUs`;
     cmmsBoard.innerHTML = "";
 
@@ -401,7 +401,9 @@ async function connectSession() {
 
     ws.onmessage = (event) => {
       const msg = JSON.parse(event.data);
-      if (lastTurnSentMs > 0 && (msg.type === "audio_out" || (msg.type === "transcript" && msg.role === "agent"))) {
+      if (msg.type === "transcript" && msg.role === "user") {
+        lastTurnSentMs = Date.now();
+      } else if (lastTurnSentMs > 0 && (msg.type === "audio_out" || (msg.type === "transcript" && msg.role === "agent"))) {
         const ttfa = Math.max(1, Date.now() - lastTurnSentMs);
         latencyVal.textContent = `${ttfa} ms`;
         latencyVal.style.color = ttfa <= 800 ? "#22c55e" : "#f59e0b";
