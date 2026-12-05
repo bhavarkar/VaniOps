@@ -4,95 +4,145 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>VaniOps — Operator Console (VaniOps M2 Voice Playground)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg-top: #ffffff;
-      --bg-mid: #f3f7ff;
-      --bg-bot: #eef4fb;
+      --bg-mid: #f4f7fc;
+      --bg-bot: #eaf0fa;
       --glass: rgba(255, 255, 255, 0.78);
-      --glass-strong: rgba(255, 255, 255, 0.92);
-      --card-inner: rgba(248, 250, 252, 0.88);
-      --border: rgba(148, 163, 184, 0.28);
+      --glass-strong: rgba(255, 255, 255, 0.94);
+      --border: rgba(148, 163, 184, 0.25);
+      --border-strong: rgba(148, 163, 184, 0.4);
       --text: #0f172a;
-      --muted: #475569;
+      --muted: #64748b;
       --accent: #2563eb;
+      --accent-soft: #eff6ff;
       --ok: #16a34a;
       --warn: #d97706;
       --err: #dc2626;
-      --shadow-glass: 0 12px 32px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      --shadow-card: 0 14px 36px rgba(15, 23, 42, 0.06), 0 2px 6px rgba(15, 23, 42, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.98);
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 20px;
+      padding: 24px 20px 36px;
       font-family: "Inter", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       color: var(--text);
       background:
-        radial-gradient(circle at 12% 8%, rgba(56, 189, 248, 0.14), transparent 36%),
-        radial-gradient(circle at 88% 12%, rgba(37, 99, 235, 0.12), transparent 38%),
-        linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 55%, var(--bg-bot) 100%);
+        radial-gradient(circle at 8% 6%, rgba(56, 189, 248, 0.16), transparent 34%),
+        radial-gradient(circle at 92% 10%, rgba(37, 99, 235, 0.12), transparent 36%),
+        radial-gradient(circle at 50% 95%, rgba(16, 185, 129, 0.08), transparent 40%),
+        linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 52%, var(--bg-bot) 100%);
       min-height: 100vh;
     }
-    .container { max-width: 1300px; margin: 0 auto; display: grid; gap: 16px; }
+    .container { max-width: 1320px; margin: 0 auto; display: grid; gap: 18px; }
     .header, .card {
       background: var(--glass);
-      backdrop-filter: blur(18px) saturate(170%);
-      -webkit-backdrop-filter: blur(18px) saturate(170%);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 16px 18px;
-      box-shadow: var(--shadow-glass);
+      border-radius: 18px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow-card);
     }
     .header {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(239, 246, 255, 0.85));
+      gap: 14px;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(239, 246, 255, 0.86));
     }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+    .brand-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .kpi-strip { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+    .kpi-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--glass-strong);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .kpi-pill strong { color: var(--text); font-weight: 600; }
+
     .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .badge {
-      padding: 5px 12px;
+      padding: 6px 13px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
       border: 1px solid var(--border);
       background: var(--glass-strong);
       color: var(--muted);
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), inset 0 1px 0 #ffffff;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04), inset 0 1px 0 #ffffff;
     }
     .badge.mock { color: var(--warn); border-color: rgba(217, 119, 6, 0.35); background: #fffbeb; }
     .badge.live { color: var(--ok); border-color: rgba(22, 163, 74, 0.35); background: #f0fdf4; }
     .badge.interrupted { color: var(--err); border-color: rgba(220, 38, 38, 0.35); background: #fef2f2; }
     .badge.noise-on { color: #ffffff; background: linear-gradient(180deg, #ef4444, #dc2626); border-color: #dc2626; }
 
+    details.card > summary {
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    details.card > summary::-webkit-details-marker { display: none; }
+    .summary-hint { font-size: 11px; font-weight: 500; color: var(--muted); text-transform: none; letter-spacing: 0; }
+
     .guide-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
       gap: 10px;
-      margin-top: 8px;
+      margin-top: 12px;
     }
     .guide-step {
       background: var(--glass-strong);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 10px 12px;
+      padding: 11px 13px;
       font-size: 12.5px;
-      line-height: 1.45;
-      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.03), inset 0 1px 0 #ffffff;
+      line-height: 1.5;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.03), inset 0 1px 0 #ffffff;
     }
-    .guide-step strong { color: var(--accent); display: block; margin-bottom: 3px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .guide-step strong { color: var(--accent); display: block; margin-bottom: 4px; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; }
     .guide-step code {
-      background: #eff6ff;
+      background: var(--accent-soft);
       color: #1e40af;
-      padding: 1px 5px;
+      padding: 1px 6px;
       border-radius: 5px;
-      font-size: 11.5px;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 11px;
     }
 
-    .split-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 16px; align-items: start; }
-    @media (max-width: 920px) { .split-grid { grid-template-columns: 1fr; } }
+    .split-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 18px; align-items: start; }
+    @media (max-width: 960px) { .split-grid { grid-template-columns: 1fr; } }
 
     .pane-title {
       margin: 0 0 12px 0;
@@ -109,10 +159,11 @@
     button {
       background: linear-gradient(180deg, #ffffff, #f1f5f9);
       color: var(--text);
-      border: 1px solid rgba(148, 163, 184, 0.45);
+      border: 1px solid var(--border-strong);
       border-radius: 10px;
       padding: 8px 14px;
       cursor: pointer;
+      font-family: inherit;
       font-weight: 600;
       font-size: 13px;
       box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05), inset 0 1px 0 #ffffff;
@@ -120,13 +171,13 @@
     }
     button:hover:not(:disabled) {
       transform: translateY(-1px);
-      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.09), inset 0 1px 0 #ffffff;
+      box-shadow: 0 5px 14px rgba(15, 23, 42, 0.09), inset 0 1px 0 #ffffff;
     }
     button.primary {
       background: linear-gradient(180deg, #3b82f6, #2563eb);
       border-color: #1d4ed8;
       color: #ffffff;
-      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
     }
     button.danger {
       background: linear-gradient(180deg, #ef4444, #dc2626);
@@ -146,9 +197,10 @@
       min-width: 180px;
       padding: 9px 12px;
       border-radius: 10px;
-      border: 1px solid rgba(148, 163, 184, 0.45);
-      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.94);
       color: var(--text);
+      font-family: inherit;
       font-size: 13px;
       box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
     }
@@ -158,29 +210,29 @@
       justify-content: space-between;
       padding: 10px 14px;
       margin-bottom: 12px;
-      border-radius: 10px;
+      border-radius: 12px;
       background: var(--glass-strong);
       border: 1px solid var(--border);
       font-size: 13px;
       color: var(--muted);
     }
     .waveform-bar.listening {
-      border-color: rgba(22, 163, 74, 0.45);
-      background: #f0fdf4;
+      border-color: rgba(22, 163, 74, 0.4);
+      background: linear-gradient(90deg, #f0fdf4, #dcfce7);
       color: #15803d;
       font-weight: 600;
     }
     .citation-box {
-      background: linear-gradient(135deg, rgba(255, 251, 235, 0.95), rgba(254, 243, 199, 0.6));
+      background: linear-gradient(135deg, rgba(255, 251, 235, 0.95), rgba(254, 243, 199, 0.65));
       border: 1px solid rgba(217, 119, 6, 0.32);
       border-radius: 12px;
       padding: 12px 14px;
       margin-bottom: 12px;
       font-size: 13px;
     }
-    .citation-box .title { color: #b45309; font-weight: 700; margin-bottom: 4px; font-size: 12px; }
+    .citation-box .title { color: #b45309; font-weight: 700; margin-bottom: 4px; font-size: 11.5px; letter-spacing: 0.04em; }
     .cmms-box {
-      background: linear-gradient(135deg, rgba(240, 253, 244, 0.95), rgba(220, 252, 231, 0.55));
+      background: linear-gradient(135deg, rgba(240, 253, 244, 0.96), rgba(220, 252, 231, 0.6));
       border: 1px solid rgba(22, 163, 74, 0.28);
       border-radius: 12px;
       padding: 12px 14px;
@@ -196,12 +248,13 @@
       align-items: center;
     }
     .cmms-row {
-      padding: 7px 10px;
+      padding: 8px 10px;
       margin-top: 5px;
       border-radius: 8px;
-      background: rgba(255, 255, 255, 0.88);
+      background: rgba(255, 255, 255, 0.9);
       border: 1px solid rgba(148, 163, 184, 0.28);
-      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 11.5px;
       color: #0f172a;
     }
     .diag-grid {
@@ -209,6 +262,7 @@
       grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
       gap: 8px;
       font-size: 12px;
+      margin-top: 12px;
     }
     .diag-item {
       background: var(--glass-strong);
@@ -216,17 +270,18 @@
       border-radius: 10px;
       padding: 8px 10px;
     }
-    .diag-label { color: var(--muted); display: block; margin-bottom: 2px; }
-    .diag-value { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 600; color: var(--text); }
+    .diag-label { color: var(--muted); display: block; margin-bottom: 2px; font-size: 11px; }
+    .diag-value { font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 600; color: var(--text); }
     .log {
-      height: 220px;
+      height: 230px;
       overflow-y: auto;
-      background: rgba(255, 255, 255, 0.92);
+      background: rgba(255, 255, 255, 0.94);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
       font-size: 12px;
+      line-height: 1.5;
       white-space: pre-wrap;
       color: #1e293b;
     }
@@ -236,23 +291,28 @@
       border: 1px solid rgba(220, 38, 38, 0.4);
       color: #991b1b;
       padding: 10px 14px;
-      border-radius: 10px;
+      border-radius: 12px;
       font-size: 13px;
       font-weight: 500;
     }
-    .meta { font-size: 12px; color: var(--muted); display: flex; gap: 16px; flex-wrap: wrap; }
-    .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .note { font-size: 11.5px; color: var(--muted); margin-top: 10px; line-height: 1.45; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
       <div>
-        <h2 style="margin:0 0 4px 0;">VaniOps | Plant Floor Voice Knowledge &amp; Decision Copilot</h2>
-        <div class="meta">
-          <span>Status: <strong id="connStatus">Disconnected</strong></span>
-          <span>Duration: <strong id="durationVal">0s</strong></span>
-          <span>TTFA Latency: <strong id="latencyVal">--</strong></span>
+        <div class="brand">
+          <div class="brand-mark">V</div>
+          <div>
+            <h2 class="brand-title">VaniOps — Vernacular Shop-Floor Copilot</h2>
+            <div class="brand-sub">Real-Time Enterprise Voice Knowledge &amp; Decision Agent • Built with Google Gemini</div>
+          </div>
+        </div>
+        <div class="kpi-strip">
+          <span class="kpi-pill">Status: <strong id="connStatus">Disconnected</strong></span>
+          <span class="kpi-pill">Duration: <strong id="durationVal">0s</strong></span>
+          <span class="kpi-pill">TTFA Latency: <strong id="latencyVal">--</strong></span>
         </div>
       </div>
       <div class="badges">
@@ -264,18 +324,18 @@
 
     <div id="errorBox" class="error-box"></div>
 
-    <div class="card">
-      <div class="pane-title" style="margin-bottom:6px;">
-        <span>How to Perform the Live Shop-Floor Demo (Instructions)</span>
-        <span style="font-size:11px;color:var(--muted);">Hands-Free Hinglish / English</span>
-      </div>
+    <details class="card" open>
+      <summary>
+        <span>Demo Runbook &amp; Operator Instructions</span>
+        <span class="summary-hint">Click to collapse / expand</span>
+      </summary>
       <div class="guide-grid">
         <div class="guide-step">
           <strong>1. Connect &amp; Verify Audio</strong>
-          Enter the Demo Passcode (Cloud mode) and click <b>Connect</b>. Optionally click <b>Test Speaker</b> or <b>Simulate Shop Noise (80dB)</b>.
+          Enter Demo Passcode (in Cloud mode) and click <b>Connect</b>. Optionally click <b>Test Speaker</b> or <b>Simulate Shop Noise (80dB)</b>.
         </div>
         <div class="guide-step">
-          <strong>2. Fault Query (Cross-Lingual)</strong>
+          <strong>2. Cross-Lingual Fault Query</strong>
           Click <b>Start Mic</b> and ask: <code>"CNC-04 mein E-402 hydraulic error aa raha hai, kya check karun?"</code> Watch the Source Citation Card.
         </div>
         <div class="guide-step">
@@ -284,16 +344,16 @@
         </div>
         <div class="guide-step">
           <strong>4. Two-Phase Work Order</strong>
-          Say: <code>"CNC-04 ke liye high priority work order raise karo with SV-88."</code> Listen to the read-back, then say <code>"Haan, confirm karo."</code>
+          Say: <code>"CNC-04 ke liye high priority work order raise karo with SV-88."</code> Listen to the read-back, then confirm: <code>"Haan, confirm karo."</code>
         </div>
       </div>
-    </div>
+    </details>
 
     <div class="split-grid">
       <div class="card">
         <div class="pane-title">
           <span>Live Voice Console (Hinglish / Regional)</span>
-          <span style="font-size:11px;color:var(--muted);">16kHz In / 24kHz Out</span>
+          <span style="font-size:11px;color:var(--muted);">16 kHz PCM In / 24 kHz PCM Out</span>
         </div>
         <div id="waveformBar" class="waveform-bar">
           <span id="waveformText">Idle — Connect to start hands-free shop-floor session</span>
@@ -325,7 +385,7 @@
       <div class="card">
         <div class="pane-title">
           <span>Grounded Knowledge &amp; Live ERP Actions</span>
-          <button id="btnRefreshState" style="padding:4px 10px;font-size:11px;" disabled>Refresh ERP</button>
+          <button id="btnRefreshState" style="padding:5px 11px;font-size:11.5px;" disabled>Refresh ERP</button>
         </div>
 
         <div id="citationCard" class="citation-box">
@@ -346,8 +406,11 @@
       </div>
     </div>
 
-    <div class="card">
-      <h3 style="margin:0 0 10px 0;font-size:14px;">Audio &amp; Session Diagnostics (VaniOps M2 Voice Playground)</h3>
+    <details class="card">
+      <summary>
+        <span>Audio &amp; Session Diagnostics (VaniOps M2 Voice Playground)</span>
+        <span class="summary-hint">Click to inspect telemetry</span>
+      </summary>
       <div class="diag-grid">
         <div class="diag-item"><span class="diag-label">WebSocket State</span><span id="diagWsState" class="diag-value">Disconnected</span></div>
         <div class="diag-item"><span class="diag-label">Connections</span><span id="diagConnectCount" class="diag-value">0</span></div>
@@ -365,7 +428,7 @@
         <div class="diag-item"><span class="diag-label">Playback Queue</span><span id="diagPlaybackDepth" class="diag-value">0</span></div>
         <div class="diag-item" style="grid-column: span 2;"><span class="diag-label">Latest Sanitized Error</span><span id="diagLastError" class="diag-value">None</span></div>
       </div>
-    </div>
+    </details>
   </div>
   <script type="module" src="/static/app.js"></script>
 </body>
