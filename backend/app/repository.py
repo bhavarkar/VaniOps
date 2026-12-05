@@ -1,17 +1,54 @@
-"""Database repository interfaces for VaniOps (Milestone M1).
+"""Database repository interfaces for VaniOps (Milestone M3).
 
 Replaces module-import-time ``firestore.Client()`` initialization with an
-injectable repository interface. Offline mode uses ``InMemoryEnterpriseRepository``
-populated with synthetic fixtures; cloud Firestore remains disabled in M1.
+injectable async repository interface. Offline mode uses
+``InMemoryEnterpriseRepository`` populated with synthetic fixtures;
+``FirestoreEnterpriseRepository`` uses bounded indexed queries against
+``vaniops-hackathon`` ``(default)`` when explicitly enabled.
 """
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
-from app.config import AUTHORIZED_GCP_PROJECT_ID, ConfigurationError, Settings
+from app.config import (
+    AUTHORIZED_GCP_PROJECT_ID,
+    ConfigurationError,
+    Settings,
+    load_isolated_adc_credentials,
+    validate_credential_quota_project,
+)
 from app.fixtures import load_synthetic_fixtures
+
+_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9\-_]{1,31}")
+
+
+def extract_search_tokens(text: str, *, max_tokens: int = 10) -> list[str]:
+    """Extract deduplicated lowercase search tokens (bounded for Firestore ``array_contains_any``)."""
+    raw_tokens = _TOKEN_RE.findall(text.lower())
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for tok in raw_tokens:
+        if len(tok) <= 2:
+            continue
+        if tok not in seen:
+            seen.add(tok)
+            ordered.append(tok)
+            if len(ordered) >= max_tokens:
+                break
+    return ordered
+
+
+def _score_knowledge_row(row: dict[str, Any], keywords: list[str]) -> int:
+    haystack = (
+        f"{row.get('source_doc', '')} "
+        f"{row.get('section_ref', '')} "
+        f"{row.get('content_en', '')} "
+        f"{' '.join(str(k) for k in row.get('keywords', []))}"
+    ).lower()
+    return sum(1 for kw in keywords if kw in haystack)
 
 
 class EnterpriseRepository(Protocol):
@@ -57,18 +94,13 @@ class InMemoryEnterpriseRepository:
 
     async def search_knowledge(self, query: str, limit: int = 3) -> list[dict[str, Any]]:
         bounded = max(1, min(limit, 10))
-        keywords = [w.strip(".,?!:;()[]\"'").lower() for w in query.split() if len(w.strip(".,?!:;()[]\"'")) > 2]
+        keywords = extract_search_tokens(query, max_tokens=10)
         if not keywords:
             return []
 
         scored: list[tuple[int, dict[str, Any]]] = []
         for row in self._knowledge:
-            haystack = (
-                f"{row.get('source_doc', '')} "
-                f"{row.get('section_ref', '')} "
-                f"{row.get('content_en', '')}"
-            ).lower()
-            score = sum(1 for kw in keywords if kw in haystack)
+            score = _score_knowledge_row(row, keywords)
             if score > 0:
                 scored.append((score, row))
 
@@ -81,7 +113,7 @@ class InMemoryEnterpriseRepository:
         if not term:
             return []
 
-        tokens = [tok for tok in term.split() if len(tok) > 2]
+        tokens = extract_search_tokens(term, max_tokens=10)
         matches: list[dict[str, Any]] = []
         for row in self._inventory:
             sku_val = str(row.get("sku", "")).lower()
@@ -93,17 +125,153 @@ class InMemoryEnterpriseRepository:
 
 
 class FirestoreEnterpriseRepository:
-    """Placeholder Firestore adapter that refuses initialization in offline/M1 mode."""
+    """Async Cloud Firestore adapter using bounded indexed queries (M3)."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        client_factory: Callable[[], Any] | None = None,
+        credentials_loader: Callable[[], tuple[object, str]] | None = None,
+    ) -> None:
         if settings.offline_mode or not settings.enable_cloud_firestore:
             raise ConfigurationError(
-                "Cloud Firestore repository is disabled in offline/M1 mode."
+                "Cloud Firestore repository is disabled in offline mode."
             )
         if settings.gcp_project_id != AUTHORIZED_GCP_PROJECT_ID:
             raise ConfigurationError(
                 f"Refusing Firestore initialization for unauthorized project {settings.gcp_project_id!r}."
             )
-        raise NotImplementedError(
-            "Cloud Firestore runtime wiring is deferred to M3 after cloud auth & quota validation."
+        if settings.firestore_database != "(default)":
+            raise ConfigurationError(
+                f"Refusing Firestore initialization for unauthorized database {settings.firestore_database!r}."
+            )
+        self._settings = settings
+        self._client_factory = client_factory
+        self._credentials_loader = credentials_loader
+        self._client: Any | None = None
+
+    def _resolve_credentials(self) -> object:
+        if self._credentials_loader is not None:
+            creds, project = self._credentials_loader()
+            if project != AUTHORIZED_GCP_PROJECT_ID:
+                raise ConfigurationError(
+                    f"Credential project {project!r} does not match {AUTHORIZED_GCP_PROJECT_ID!r}."
+                )
+            return creds
+        if self._settings.deployment_mode == "local":
+            creds, _ = load_isolated_adc_credentials()
+            return creds
+        import google.auth
+
+        creds, _ = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/datastore"]
         )
+        validate_credential_quota_project(creds, allow_cloud_service_account=True)
+        return creds
+
+    def _get_client(self) -> Any:
+        if self._client is not None:
+            return self._client
+        if self._client_factory is not None:
+            self._client = self._client_factory()
+            return self._client
+
+        from google.cloud import firestore
+
+        creds = self._resolve_credentials()
+        self._client = firestore.AsyncClient(
+            project=AUTHORIZED_GCP_PROJECT_ID,
+            credentials=creds,
+            database=self._settings.firestore_database,
+        )
+        return self._client
+
+    @staticmethod
+    def _doc_to_dict(snap: Any) -> dict[str, Any]:
+        data = dict(snap.to_dict() or {})
+        if "id" not in data and hasattr(snap, "id"):
+            data["id"] = snap.id
+        return data
+
+    async def _collect_stream(self, query_obj: Any) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        async for snap in query_obj.stream():
+            results.append(self._doc_to_dict(snap))
+        return results
+
+    async def list_knowledge_chunks(self, limit: int = 15) -> list[dict[str, Any]]:
+        bounded = max(1, min(limit, 50))
+        client = self._get_client()
+        query_obj = client.collection("knowledge_chunks").limit(bounded)
+        return await self._collect_stream(query_obj)
+
+    async def list_spare_inventory(self, limit: int = 15) -> list[dict[str, Any]]:
+        bounded = max(1, min(limit, 50))
+        client = self._get_client()
+        query_obj = client.collection("spare_inventory").limit(bounded)
+        return await self._collect_stream(query_obj)
+
+    async def list_work_orders(self, limit: int = 15) -> list[dict[str, Any]]:
+        bounded = max(1, min(limit, 50))
+        client = self._get_client()
+        query_obj = (
+            client.collection("work_orders")
+            .order_by("created_at", direction="DESCENDING")
+            .limit(bounded)
+        )
+        return await self._collect_stream(query_obj)
+
+    async def search_knowledge(self, query: str, limit: int = 3) -> list[dict[str, Any]]:
+        bounded = max(1, min(limit, 10))
+        keywords = extract_search_tokens(query, max_tokens=10)
+        if not keywords:
+            return []
+
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        client = self._get_client()
+        fetch_limit = min(bounded * 4, 25)
+        query_obj = (
+            client.collection("knowledge_chunks")
+            .where(filter=FieldFilter("keywords", "array_contains_any", keywords))
+            .limit(fetch_limit)
+        )
+        candidates = await self._collect_stream(query_obj)
+        if not candidates:
+            return []
+
+        scored: list[tuple[int, dict[str, Any]]] = []
+        for row in candidates:
+            score = _score_knowledge_row(row, keywords)
+            if score > 0:
+                scored.append((score, row))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [row for _, row in scored[:bounded]]
+
+    async def search_inventory(self, sku_or_part: str, limit: int = 5) -> list[dict[str, Any]]:
+        bounded = max(1, min(limit, 10))
+        term = sku_or_part.strip().lower()
+        if not term:
+            return []
+        tokens = extract_search_tokens(term, max_tokens=10)
+        if not tokens:
+            return []
+
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        client = self._get_client()
+        fetch_limit = min(bounded * 4, 25)
+        query_obj = (
+            client.collection("spare_inventory")
+            .where(filter=FieldFilter("keywords", "array_contains_any", tokens))
+            .limit(fetch_limit)
+        )
+        candidates = await self._collect_stream(query_obj)
+        matches: list[dict[str, Any]] = []
+        for row in candidates:
+            sku_val = str(row.get("sku", "")).lower()
+            part_val = str(row.get("part_name", "")).lower()
+            if term in sku_val or term in part_val or any(tok in part_val or tok in sku_val for tok in tokens):
+                matches.append(row)
+        return matches[:bounded]

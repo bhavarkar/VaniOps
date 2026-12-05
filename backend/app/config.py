@@ -189,10 +189,12 @@ class Settings:
                 raise ConfigurationError(
                     f"Local live testing must bind to loopback only, got {self.bind_host!r}."
                 )
-        if self.enable_cloud_firestore or self.repository_mode == "firestore":
-            raise ConfigurationError("Cloud Firestore is deferred to M3 and disabled in M2.")
+        if self.repository_mode == "firestore" and not self.enable_cloud_firestore:
+            raise ConfigurationError(
+                "Firestore repository_mode='firestore' requires explicit enable_cloud_firestore=True."
+            )
         if self.enable_write_tools:
-            raise ConfigurationError("Write tools are disabled in Milestone M2.")
+            raise ConfigurationError("Write tools are disabled until Milestone M4.")
         if "*" in self.allowed_origins:
             raise ConfigurationError("Wildcard CORS/WebSocket origin '*' is forbidden.")
 
@@ -231,14 +233,25 @@ def validate_project_environment(env: Mapping[str, str]) -> str:
     return AUTHORIZED_GCP_PROJECT_ID
 
 
-def validate_credential_quota_project(credentials: object) -> None:
-    """Verify ADC/credential quota_project_id before permitting local cloud operations."""
+def validate_credential_quota_project(
+    credentials: object,
+    *,
+    allow_cloud_service_account: bool = False,
+) -> None:
+    """Verify ADC/credential quota_project_id before permitting cloud operations."""
     quota_project = getattr(credentials, "quota_project_id", None)
-    if quota_project != AUTHORIZED_GCP_PROJECT_ID:
-        raise ConfigurationError(
-            f"Credential quota project {quota_project!r} does not match "
-            f"authorized project {AUTHORIZED_GCP_PROJECT_ID!r}."
-        )
+    if quota_project == AUTHORIZED_GCP_PROJECT_ID:
+        return
+    if allow_cloud_service_account and quota_project is None:
+        sa_email = str(getattr(credentials, "service_account_email", "") or "")
+        allowed_sa_suffix = f"@{AUTHORIZED_GCP_PROJECT_ID}.iam.gserviceaccount.com"
+        allowed_compute_sa = f"{AUTHORIZED_GCP_PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+        if sa_email.endswith(allowed_sa_suffix) or sa_email == allowed_compute_sa:
+            return
+    raise ConfigurationError(
+        f"Credential quota project {quota_project!r} does not match "
+        f"authorized project {AUTHORIZED_GCP_PROJECT_ID!r}."
+    )
 
 
 def resolve_isolated_adc_path(env: Mapping[str, str] | None = None) -> str:
